@@ -6,6 +6,8 @@ use App\Models\Category;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Services\PromptPayService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -14,9 +16,6 @@ use Illuminate\View\View;
 
 class WebStoreController extends Controller
 {
-    /**
-     * Show the staff login page (or redirect if already signed in).
-     */
     public function showLogin(): View|RedirectResponse
     {
         if (Auth::check()) {
@@ -26,9 +25,6 @@ class WebStoreController extends Controller
         return view('auth.login');
     }
 
-    /**
-     * Handle web session login.
-     */
     public function login(Request $request): RedirectResponse
     {
         $credentials = $request->validate([
@@ -47,9 +43,6 @@ class WebStoreController extends Controller
             ->onlyInput('email');
     }
 
-    /**
-     * Log out the current staff member.
-     */
     public function logout(Request $request): RedirectResponse
     {
         Auth::logout();
@@ -59,9 +52,6 @@ class WebStoreController extends Controller
         return redirect()->route('login');
     }
 
-    /**
-     * Render the Cashier/Admin POS Checkout Terminal.
-     */
     public function pos(Request $request): View
     {
         $query = Product::with('category')->orderBy('name');
@@ -83,18 +73,36 @@ class WebStoreController extends Controller
             ->limit(5)
             ->get();
 
-        return view('pos.index', compact('products', 'categories', 'recentOrders'));
+        $promptPayId = config('services.promptpay.id', '0812345678');
+        $merchantName = config('services.promptpay.merchant_name', 'CAMPUS STORE POS');
+
+        return view('pos.index', compact('products', 'categories', 'recentOrders', 'promptPayId', 'merchantName'));
     }
 
-    /**
-     * Process a web POS checkout using the exact same atomic transaction + stock lock.
-     */
+    public function generatePromptPayQr(Request $request, PromptPayService $promptPay): JsonResponse
+    {
+        $validated = $request->validate([
+            'amount' => ['required', 'numeric', 'min:0.01'],
+        ]);
+
+        $amount = round((float) $validated['amount'], 2);
+
+        return response()->json([
+            'payload' => $promptPay->generatePayload($amount),
+            'amount' => number_format($amount, 2),
+            'promptpay_id' => config('services.promptpay.id', '0812345678'),
+            'merchant_name' => config('services.promptpay.merchant_name', 'CAMPUS STORE POS'),
+        ]);
+    }
+
     public function checkout(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'cart_json' => ['required', 'string'],
+            'payment_method' => ['nullable', 'in:cash,promptpay'],
         ]);
 
+        $paymentMethod = $validated['payment_method'] ?? 'cash';
         $rawItems = json_decode($validated['cart_json'], true);
 
         if (! is_array($rawItems) || count($rawItems) === 0) {
@@ -102,7 +110,7 @@ class WebStoreController extends Controller
         }
 
         try {
-            $order = DB::transaction(function () use ($request, $rawItems) {
+            $order = DB::transaction(function () use ($request, $rawItems, $paymentMethod) {
                 $totalAmount = 0;
                 $linePayloads = [];
 
@@ -141,6 +149,7 @@ class WebStoreController extends Controller
                 $order = Order::create([
                     'user_id' => $request->user()->id,
                     'total_amount' => round($totalAmount, 2),
+                    'payment_method' => $paymentMethod,
                     'status' => 'completed',
                 ]);
 
@@ -151,17 +160,16 @@ class WebStoreController extends Controller
                 return $order;
             });
 
+            $methodLabel = $order->payment_method === 'promptpay' ? 'Thai PromptPay QR' : 'Cash';
+
             return redirect()
                 ->route('pos.index')
-                ->with('success', "Order #{$order->id} completed! Total: ฿" . number_format($order->total_amount, 2));
+                ->with('success', "Order #{$order->id} paid via {$methodLabel}! Total: ฿" . number_format($order->total_amount, 2));
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
     }
 
-    /**
-     * Render the Admin Inventory & Daily Sales Dashboard.
-     */
     public function inventory(Request $request): View
     {
         $query = Product::with('category')->orderBy('stock_quantity');
@@ -200,9 +208,6 @@ class WebStoreController extends Controller
         ));
     }
 
-    /**
-     * Admin: Add a new product.
-     */
     public function storeProduct(Request $request): RedirectResponse
     {
         $validated = $request->validate([
@@ -217,9 +222,6 @@ class WebStoreController extends Controller
         return back()->with('success', 'Product added to inventory.');
     }
 
-    /**
-     * Admin: Restock or update product price.
-     */
     public function updateProduct(Request $request, Product $product): RedirectResponse
     {
         $validated = $request->validate([
@@ -232,9 +234,6 @@ class WebStoreController extends Controller
         return back()->with('success', "Updated {$product->name}.");
     }
 
-    /**
-     * Admin: Soft-delete (archive) a product.
-     */
     public function destroyProduct(Product $product): RedirectResponse
     {
         $product->delete();

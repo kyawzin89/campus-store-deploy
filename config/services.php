@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+
+    'promptpay' => [
+        'id' => env('PROMPTPAY_ID', '0812345678'),
+        'merchant_name' => env('PROMPTPAY_MERCHANT_NAME', 'CAMPUS STORE POS'),
+    ],
 ];

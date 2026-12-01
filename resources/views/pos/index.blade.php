@@ -97,12 +97,30 @@
                     <span id="cart-total">฿0.00</span>
                 </div>
 
-                <form method="POST" action="{{ route('pos.checkout') }}" id="checkout-form" onsubmit="return prepareCheckout()">
+                <!-- Payment Method Selector -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2">
+                        Payment Method
+                    </label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" id="method-cash-btn" onclick="selectPaymentMethod('cash')"
+                                class="py-2 px-3 rounded-lg border-2 border-emerald-600 bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                            <span>💵 Cash</span>
+                        </button>
+                        <button type="button" id="method-promptpay-btn" onclick="selectPaymentMethod('promptpay')"
+                                class="py-2 px-3 rounded-lg border-2 border-slate-200 bg-white text-slate-600 hover:border-blue-400 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                            <span>📱 Thai QR Pay</span>
+                        </button>
+                    </div>
+                </div>
+
+                <form method="POST" action="{{ route('pos.checkout') }}" id="checkout-form" onsubmit="return handleCheckoutSubmit(event)">
                     @csrf
                     <input type="hidden" name="cart_json" id="cart-json">
+                    <input type="hidden" name="payment_method" id="payment-method-input" value="cash">
                     <button type="submit" id="checkout-btn" disabled
                             class="w-full py-2.5 px-4 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white transition">
-                        Complete Checkout
+                        Complete Cash Checkout
                     </button>
                 </form>
             </div>
@@ -114,8 +132,15 @@
             <div class="space-y-2.5">
                 @forelse($recentOrders as $order)
                     <div class="text-xs border border-slate-100 rounded-lg p-2.5 bg-slate-50">
-                        <div class="flex justify-between font-semibold text-slate-800">
-                            <span>Order #{{ $order->id }} ({{ $order->user->name ?? 'Staff' }})</span>
+                        <div class="flex items-center justify-between font-semibold text-slate-800">
+                            <div class="flex items-center gap-1.5">
+                                <span>Order #{{ $order->id }} ({{ $order->user->name ?? 'Staff' }})</span>
+                                @if($order->payment_method === 'promptpay')
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">Thai QR</span>
+                                @else
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Cash</span>
+                                @endif
+                            </div>
                             <span class="text-emerald-700">฿{{ number_format($order->total_amount, 2) }}</span>
                         </div>
                         <p class="text-slate-500 mt-1">
@@ -130,8 +155,74 @@
     </div>
 </div>
 
+<!-- Thai QR PromptPay Payment Modal -->
+<div id="promptpay-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-slate-200">
+        <!-- Thai QR Payment Official Style Header -->
+        <div class="bg-[#113566] text-white px-5 py-3.5 text-center">
+            <p class="text-xs font-bold tracking-widest uppercase text-sky-200">THAI QR PAYMENT</p>
+            <p class="text-base font-extrabold tracking-wide mt-0.5">PromptPay • พร้อมเพย์</p>
+        </div>
+
+        <div class="p-6 text-center space-y-4">
+            <div>
+                <p class="text-xs font-semibold text-slate-400 uppercase">Amount to Pay</p>
+                <p id="modal-qr-amount" class="text-3xl font-extrabold text-slate-900 mt-0.5">฿0.00</p>
+            </div>
+
+            <!-- Scannable QR Code Container -->
+            <div class="mx-auto w-56 h-56 bg-white p-3 rounded-xl border-2 border-[#113566]/20 shadow-inner flex items-center justify-center">
+                <div id="promptpay-qrcode" class="flex items-center justify-center"></div>
+            </div>
+
+            <div class="bg-slate-50 rounded-lg p-2.5 text-xs text-slate-600 border border-slate-200">
+                <p class="font-bold text-slate-800">{{ $merchantName }}</p>
+                <p class="mt-0.5">PromptPay ID: <span class="font-mono font-semibold">{{ $promptPayId }}</span></p>
+                <p class="text-[11px] text-slate-400 mt-1">Scan with K PLUS, Krungsri, SCB Easy, or any Thai bank app</p>
+            </div>
+
+            <div class="flex gap-2.5 pt-1">
+                <button type="button" onclick="closePromptPayModal()"
+                        class="flex-1 py-2.5 px-3 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold transition">
+                    Cancel
+                </button>
+                <button type="button" onclick="confirmPromptPayOrder()"
+                        class="flex-1 py-2.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition">
+                    Confirm Payment Received
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Lightweight QR Code Generator Library (Zero npm/build overhead) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
 <script>
     let cart = [];
+    let selectedPaymentMethod = 'cash';
+    let promptPayConfirmed = false;
+
+    function selectPaymentMethod(method) {
+        selectedPaymentMethod = method;
+        document.getElementById('payment-method-input').value = method;
+
+        const cashBtn = document.getElementById('method-cash-btn');
+        const qrBtn = document.getElementById('method-promptpay-btn');
+        const checkoutBtn = document.getElementById('checkout-btn');
+
+        if (method === 'promptpay') {
+            qrBtn.className = 'py-2 px-3 rounded-lg border-2 border-blue-600 bg-blue-50 text-blue-800 text-xs font-bold flex items-center justify-center gap-1.5 transition';
+            cashBtn.className = 'py-2 px-3 rounded-lg border-2 border-slate-200 bg-white text-slate-600 hover:border-emerald-400 text-xs font-bold flex items-center justify-center gap-1.5 transition';
+            checkoutBtn.className = 'w-full py-2.5 px-4 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white transition';
+            checkoutBtn.textContent = 'Generate Thai PromptPay QR';
+        } else {
+            cashBtn.className = 'py-2 px-3 rounded-lg border-2 border-emerald-600 bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5 transition';
+            qrBtn.className = 'py-2 px-3 rounded-lg border-2 border-slate-200 bg-white text-slate-600 hover:border-blue-400 text-xs font-bold flex items-center justify-center gap-1.5 transition';
+            checkoutBtn.className = 'w-full py-2.5 px-4 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white transition';
+            checkoutBtn.textContent = 'Complete Cash Checkout';
+        }
+    }
 
     function addToCart(productId, name, price, maxStock) {
         const existing = cart.find(item => item.product_id === productId);
@@ -166,6 +257,10 @@
     function clearCart() {
         cart = [];
         renderCart();
+    }
+
+    function getCartTotal() {
+        return cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
     }
 
     function renderCart() {
@@ -204,12 +299,70 @@
         btn.disabled = false;
     }
 
-    function prepareCheckout() {
-        if (cart.length === 0) return false;
+    async function handleCheckoutSubmit(event) {
+        if (cart.length === 0) {
+            event.preventDefault();
+            return false;
+        }
+
         document.getElementById('cart-json').value = JSON.stringify(
             cart.map(({ product_id, quantity }) => ({ product_id, quantity }))
         );
+
+        if (selectedPaymentMethod === 'promptpay' && !promptPayConfirmed) {
+            event.preventDefault();
+            await openPromptPayModal();
+            return false;
+        }
+
         return true;
+    }
+
+    async function openPromptPayModal() {
+        const total = getCartTotal();
+        const qrContainer = document.getElementById('promptpay-qrcode');
+        qrContainer.innerHTML = '<span class="text-xs text-slate-400">Generating QR...</span>';
+        document.getElementById('modal-qr-amount').textContent = `฿${total.toFixed(2)}`;
+
+        const modal = document.getElementById('promptpay-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+
+        try {
+            const response = await fetch('{{ route('pos.promptpay.qr') }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                },
+                body: JSON.stringify({ amount: total })
+            });
+
+            const data = await response.json();
+            qrContainer.innerHTML = '';
+            new QRCode(qrContainer, {
+                text: data.payload,
+                width: 196,
+                height: 196,
+                colorDark: '#0f172a',
+                colorLight: '#ffffff',
+                correctLevel: QRCode.CorrectLevel.M
+            });
+        } catch (err) {
+            qrContainer.innerHTML = '<span class="text-xs text-rose-600">Failed to generate QR. Please retry.</span>';
+        }
+    }
+
+    function closePromptPayModal() {
+        const modal = document.getElementById('promptpay-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+
+    function confirmPromptPayOrder() {
+        promptPayConfirmed = true;
+        document.getElementById('checkout-form').submit();
     }
 </script>
 @endsection

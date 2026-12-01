@@ -13,6 +13,7 @@ Route::middleware('auth')->group(function () {
 
     // POS Terminal (Cashier & Admin)
     Route::get('/pos', [WebStoreController::class, 'pos'])->name('pos.index');
+    Route::post('/pos/promptpay-qr', [WebStoreController::class, 'generatePromptPayQr'])->name('pos.promptpay.qr');
     Route::post('/pos/checkout', [WebStoreController::class, 'checkout'])->name('pos.checkout');
 
     // Inventory & Sales Dashboard (Admin only)

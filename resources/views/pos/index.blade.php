@@ -196,7 +196,7 @@
 </div>
 
 <!-- Lightweight QR Code Generator Library (Zero npm/build overhead) -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 
 <script>
     let cart = [];
@@ -329,7 +329,7 @@
         modal.classList.add('flex');
 
         try {
-            const response = await fetch('{{ route('pos.promptpay.qr') }}', {
+            const response = await fetch('/pos/promptpay-qr', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

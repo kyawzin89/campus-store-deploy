@@ -5,8 +5,8 @@ Full-stack Point-of-Sale (POS) and inventory management application built with *
 ## Live URLs & Demo Logins
 - **Live Production App:** https://web-production-cd971162.up.railway.app
 - **React SPA Terminal:** https://web-production-cd971162.up.railway.app/spa
-- **Admin Login:** admin@campusstore.local / password
-- **Cashier Login:** cashier@campusstore.local / password
+- **Admin Login:** admin@campusstore.test / password
+- **Cashier Login:** cashier@campusstore.test / password
 
 ## Entity Relationship Diagram (ERD)
 ![Campus Store POS ERD](docs/erd.png)

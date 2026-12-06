@@ -3,85 +3,53 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreCategoryRequest;
+use App\Http\Requests\UpdateCategoryRequest;
+use App\Http\Resources\CategoryResource;
 use App\Models\Category;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Gate;
 
 class CategoryController extends Controller
 {
-    /**
-     * List all store categories with their product counts.
-     */
     public function index(): JsonResponse
     {
-        $categories = Category::withCount('products')
-            ->orderBy('name')
-            ->get();
-
-        return response()->json([
-            'categories' => $categories,
-        ]);
+        Gate::authorize('viewAny', Category::class);
+        $categories = Cache::remember('api.categories.index', 60, fn () => Category::withCount('products')->orderBy('name')->get());
+        return response()->json(['categories' => CategoryResource::collection($categories)]);
     }
 
-    /**
-     * Create a new category (Admin only).
-     */
-    public function store(Request $request): JsonResponse
+    public function store(StoreCategoryRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255', 'unique:categories,name'],
-        ]);
-
-        $category = Category::create($validated);
-
-        return response()->json([
-            'message' => 'Category created successfully.',
-            'category' => $category,
-        ], 201);
+        Gate::authorize('create', Category::class);
+        $category = Category::create($request->validated());
+        Cache::forget('api.categories.index');
+        return response()->json(['message' => 'Category created successfully.', 'category' => new CategoryResource($category)], 201);
     }
 
-    /**
-     * Show a single category and its products.
-     */
     public function show(Category $category): JsonResponse
     {
-        return response()->json([
-            'category' => $category->load('products'),
-        ]);
+        Gate::authorize('view', $category);
+        return response()->json(['category' => new CategoryResource($category->load('products'))]);
     }
 
-    /**
-     * Update a category name (Admin only).
-     */
-    public function update(Request $request, Category $category): JsonResponse
+    public function update(UpdateCategoryRequest $request, Category $category): JsonResponse
     {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255', 'unique:categories,name,'.$category->id],
-        ]);
-
-        $category->update($validated);
-
-        return response()->json([
-            'message' => 'Category updated successfully.',
-            'category' => $category,
-        ]);
+        Gate::authorize('update', $category);
+        $category->update($request->validated());
+        Cache::forget('api.categories.index');
+        return response()->json(['message' => 'Category updated successfully.', 'category' => new CategoryResource($category)]);
     }
 
-    /**
-     * Delete a category only if it has no active products (Admin only).
-     */
     public function destroy(Category $category): JsonResponse
     {
+        Gate::authorize('delete', $category);
         if ($category->products()->exists()) {
-            return response()->json([
-                'message' => 'Cannot delete a category that still has active products.',
-            ], 422);
+            return response()->json(['message' => 'Cannot delete a category that still has active products.'], 422);
         }
-
         $category->delete();
-
-        return response()->json([
-            'message' => 'Category deleted successfully.',
-        ]);
+        Cache::forget('api.categories.index');
+        return response()->json(['message' => 'Category deleted successfully.']);
     }
 }

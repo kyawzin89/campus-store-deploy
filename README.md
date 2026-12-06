@@ -8,6 +8,13 @@ Full-stack Point-of-Sale (POS) and inventory management application built with *
 - **Admin Login:** admin@campusstore.test / password
 - **Cashier Login:** cashier@campusstore.test / password
 
+## Key POS & Inventory Features
+- **Atomic Checkout & Oversell Protection:** Uses `DB::transaction()` with `lockForUpdate()` to snapshot unit prices and prevent negative stock.
+- **Cash Change Calculator & Thai PromptPay QR:** Live change calculation (`Cash Received - Total`) and dynamic EMVCo Thai QR generation.
+- **Order Void & Single-Item Removal (`OrderPolicy`):** Restores product `stock_quantity` inside a database transaction and excludes voided sales from daily totals (Cashiers can adjust/void their own orders within 15 minutes; Admins anytime).
+- **End-of-Day Shift Reconciliation (Z-Report):** Tracks Opening Cash Drawer, Expected Cash (`Opening Cash + Cash Sales`), and Over/Short drawer variance.
+- **Duplicate Product Guard & Soft Deletes:** Blocks case-insensitive duplicate catalog names (`storeProduct`) and archives products without breaking past order receipts.
+
 ## Entity Relationship Diagram (ERD)
 ![Campus Store POS ERD](docs/erd.png)
 

@@ -16,6 +16,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/pos/promptpay-qr', [WebStoreController::class, 'generatePromptPayQr'])->name('pos.promptpay.qr');
     Route::post('/pos/checkout', [WebStoreController::class, 'checkout'])->name('pos.checkout');
     Route::post('/pos/orders/{order}/void', [WebStoreController::class, 'voidOrder'])->name('pos.orders.void');
+    Route::post('/pos/orders/{order}/items/{item}/remove', [WebStoreController::class, 'removeOrderItem'])->name('pos.orders.items.remove');
 
     // Inventory & Sales Dashboard (Admin only)
     Route::middleware('admin')->group(function () {

@@ -232,6 +232,49 @@ class WebStoreController extends Controller
             ->with('success', "Order #{$order->id} has been voided and all item stock quantities were restored.");
     }
 
+    public function removeOrderItem(Order $order, OrderItem $item): RedirectResponse
+    {
+        $this->authorize('void', $order);
+
+        if ($item->order_id !== $order->id) {
+            abort(404);
+        }
+
+        $removedLabel = '';
+        $orderVoided = false;
+
+        DB::transaction(function () use ($order, $item, &$removedLabel, &$orderVoided) {
+            $product = Product::withTrashed()->where('id', $item->product_id)->lockForUpdate()->first();
+            $itemName = $product ? $product->name : 'Item';
+            $removedLabel = "{$itemName} x{$item->quantity}";
+
+            if ($product) {
+                $product->increment('stock_quantity', $item->quantity);
+            }
+
+            $refundAmount = round((float) $item->unit_price * $item->quantity, 2);
+            $item->delete();
+
+            $remainingCount = $order->items()->count();
+            if ($remainingCount === 0) {
+                $order->update([
+                    'total_amount' => 0,
+                    'status' => 'voided',
+                ]);
+                $orderVoided = true;
+            } else {
+                $newTotal = max(0, round((float) $order->total_amount - $refundAmount, 2));
+                $order->update(['total_amount' => $newTotal]);
+            }
+        });
+
+        $msg = $orderVoided
+            ? "Removed {$removedLabel} (last item) — Order #{$order->id} is now voided and stock was restored."
+            : "Removed {$removedLabel} from Order #{$order->id}, updated total, and restored stock.";
+
+        return redirect()->route('pos.index')->with('success', $msg);
+    }
+
     public function inventory(Request $request): View
     {
         $query = Product::with('category')->orderBy('stock_quantity');

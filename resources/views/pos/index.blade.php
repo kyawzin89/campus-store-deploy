@@ -227,21 +227,35 @@
                             </div>
                             <span class="{{ $order->status === 'voided' ? 'line-through text-red-600' : 'text-emerald-700' }}">฿{{ number_format($order->total_amount, 2) }}</span>
                         </div>
-                        <div class="flex items-center justify-between mt-1 gap-2">
-                            <p class="text-slate-500">
-                                {{ $order->items->map(fn($i) => ($i->product->name ?? 'Item') . ' x' . $i->quantity)->join(', ') }}
-                            </p>
-                            @can('void', $order)
+                        <div class="mt-1.5 space-y-1">
+                            @foreach($order->items as $item)
+                                <div class="flex items-center justify-between text-slate-600">
+                                    <span>{{ $item->product->name ?? 'Item' }} x{{ $item->quantity }} (฿{{ number_format($item->unit_price * $item->quantity, 2) }})</span>
+                                    @can('void', $order)
+                                        <form method="POST" action="{{ route('pos.orders.items.remove', [$order, $item]) }}"
+                                              onsubmit="return confirm('Remove {{ $item->product->name ?? 'this item' }} (x{{ $item->quantity }}) from Order #{{ $order->id }} and restore stock?');">
+                                            @csrf
+                                            <button type="submit"
+                                                    class="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-semibold text-[10px] transition">
+                                                Remove Item
+                                            </button>
+                                        </form>
+                                    @endcan
+                                </div>
+                            @endforeach
+                        </div>
+                        @can('void', $order)
+                            <div class="mt-2 pt-1.5 border-t border-slate-200/70 flex justify-end">
                                 <form method="POST" action="{{ route('pos.orders.void', $order) }}"
-                                      onsubmit="return confirm('Void Order #{{ $order->id }} and restore stock quantities?');">
+                                      onsubmit="return confirm('Void entire Order #{{ $order->id }} and restore all stock quantities?');">
                                     @csrf
                                     <button type="submit"
                                             class="px-2 py-0.5 rounded bg-red-100 hover:bg-red-200 text-red-800 font-bold text-[10px] whitespace-nowrap transition">
-                                        Void Order
+                                        Void Entire Order
                                     </button>
                                 </form>
-                            @endcan
-                        </div>
+                            </div>
+                        @endcan
                     </div>
                 @empty
                     <p class="text-xs text-slate-400">No orders recorded yet.</p>
@@ -400,6 +414,11 @@
         renderCart();
     }
 
+    function removeFromCart(productId) {
+        cart = cart.filter(item => item.product_id !== productId);
+        renderCart();
+    }
+
     function clearCart() {
         cart = [];
         renderCart();
@@ -436,6 +455,7 @@
                         <span class="font-semibold w-5 text-center">${item.quantity}</span>
                         <button type="button" onclick="updateQty(${item.product_id}, 1)" class="w-6 h-6 rounded bg-slate-200 hover:bg-slate-300 font-bold text-xs">+</button>
                         <span class="font-semibold text-slate-900 w-16 text-right">฿${subtotal.toFixed(2)}</span>
+                        <button type="button" onclick="removeFromCart(${item.product_id})" title="Remove item" class="w-6 h-6 rounded bg-red-100 hover:bg-red-200 text-red-700 font-bold text-xs">✕</button>
                     </div>
                 </div>
             `;

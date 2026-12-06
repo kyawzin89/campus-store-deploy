@@ -76,9 +76,10 @@ class WebStoreController extends Controller
         $promptPayId = config('services.promptpay.id', '0812345678');
         $merchantName = config('services.promptpay.merchant_name', 'CAMPUS STORE POS');
 
-        $todayOrders = Order::whereDate('created_at', today())->get();
+        $allTodayOrders = Order::whereDate('created_at', today())->get();
+        $todayOrders = $allTodayOrders->where('status', '!=', 'voided');
         $topItemRow = OrderItem::selectRaw('product_id, SUM(quantity) as total_qty')
-            ->whereHas('order', fn ($q) => $q->whereDate('created_at', today()))
+            ->whereHas('order', fn ($q) => $q->whereDate('created_at', today())->where('status', '!=', 'voided'))
             ->groupBy('product_id')
             ->orderByDesc('total_qty')
             ->with(['product' => fn ($q) => $q->withTrashed()])
@@ -87,6 +88,7 @@ class WebStoreController extends Controller
         $todayStats = [
             'revenue' => (float) $todayOrders->sum('total_amount'),
             'orders_count' => $todayOrders->count(),
+            'voided_count' => $allTodayOrders->where('status', 'voided')->count(),
             'cash_total' => (float) $todayOrders->where('payment_method', 'cash')->sum('total_amount'),
             'promptpay_total' => (float) $todayOrders->where('payment_method', 'promptpay')->sum('total_amount'),
             'top_item' => $topItemRow && $topItemRow->product
@@ -202,6 +204,32 @@ class WebStoreController extends Controller
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
+    }
+
+    public function voidOrder(Order $order): RedirectResponse
+    {
+        $this->authorize('void', $order);
+
+        if ($order->status === 'voided') {
+            return back()->with('error', "Order #{$order->id} is already voided.");
+        }
+
+        DB::transaction(function () use ($order) {
+            $order->load('items');
+
+            foreach ($order->items as $item) {
+                $product = Product::withTrashed()->where('id', $item->product_id)->lockForUpdate()->first();
+                if ($product) {
+                    $product->increment('stock_quantity', $item->quantity);
+                }
+            }
+
+            $order->update(['status' => 'voided']);
+        });
+
+        return redirect()
+            ->route('pos.index')
+            ->with('success', "Order #{$order->id} has been voided and all item stock quantities were restored.");
     }
 
     public function inventory(Request $request): View

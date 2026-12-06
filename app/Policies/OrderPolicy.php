@@ -12,4 +12,5 @@ class OrderPolicy
     public function create(User $user): bool { return true; }
     public function update(User $user, Order $order): bool { return $user->isAdmin(); }
     public function delete(User $user, Order $order): bool { return $user->isAdmin(); }
+    public function void(User $user, Order $order): bool { return $user->isAdmin() && $order->status !== 'voided'; }
 }

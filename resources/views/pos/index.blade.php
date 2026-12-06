@@ -171,8 +171,40 @@
                     <p class="font-bold text-blue-700 mt-0.5">฿{{ number_format($todayStats['promptpay_total'] ?? 0, 2) }}</p>
                 </div>
             </div>
-            <div class="text-xs bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 text-amber-900">
+            <div class="text-xs bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 text-amber-900 mb-3">
                 <span class="font-semibold">Top Item Today:</span> {{ $todayStats['top_item'] ?? 'No sales yet today' }}
+                @if(($todayStats['voided_count'] ?? 0) > 0)
+                    <span class="ml-2 text-red-700 font-semibold">({{ $todayStats['voided_count'] }} voided)</span>
+                @endif
+            </div>
+
+            <!-- End-of-Day Shift Reconciliation (Z-Report) -->
+            <div class="border-t border-slate-200 pt-3 space-y-2 text-xs">
+                <p class="font-bold text-slate-800">🧾 Shift Drawer Reconciliation (Z-Report)</p>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label for="opening-drawer-input" class="block text-[11px] text-slate-500 mb-0.5">Opening Cash (฿)</label>
+                        <input type="number" step="0.01" min="0" id="opening-drawer-input" oninput="updateZReport()"
+                               placeholder="1000.00"
+                               class="w-full rounded border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-900">
+                    </div>
+                    <div>
+                        <label for="counted-drawer-input" class="block text-[11px] text-slate-500 mb-0.5">Actual Counted (฿)</label>
+                        <input type="number" step="0.01" min="0" id="counted-drawer-input" oninput="updateZReport()"
+                               placeholder="Count drawer"
+                               class="w-full rounded border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-900">
+                    </div>
+                </div>
+                <div class="bg-slate-50 border border-slate-200 rounded-lg p-2 space-y-1">
+                    <div class="flex justify-between">
+                        <span class="text-slate-600">Expected Cash in Drawer:</span>
+                        <span id="expected-drawer-display" class="font-bold text-slate-900">฿{{ number_format($todayStats['cash_total'] ?? 0, 2) }}</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-600">Drawer Variance (Over/Short):</span>
+                        <span id="drawer-variance-display" class="font-bold text-slate-500">Enter actual count</span>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -181,21 +213,35 @@
             <h3 class="font-bold text-slate-900 text-sm mb-3">Recent Transactions</h3>
             <div class="space-y-2.5">
                 @forelse($recentOrders as $order)
-                    <div class="text-xs border border-slate-100 rounded-lg p-2.5 bg-slate-50">
+                    <div class="text-xs border {{ $order->status === 'voided' ? 'border-red-200 bg-red-50/60 opacity-80' : 'border-slate-100 bg-slate-50' }} rounded-lg p-2.5">
                         <div class="flex items-center justify-between font-semibold text-slate-800">
-                            <div class="flex items-center gap-1.5">
-                                <span>Order #{{ $order->id }} ({{ $order->user->name ?? 'Staff' }})</span>
-                                @if($order->payment_method === 'promptpay')
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="{{ $order->status === 'voided' ? 'line-through text-slate-500' : '' }}">Order #{{ $order->id }} ({{ $order->user->name ?? 'Staff' }})</span>
+                                @if($order->status === 'voided')
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-800">VOIDED</span>
+                                @elseif($order->payment_method === 'promptpay')
                                     <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">Thai QR</span>
                                 @else
                                     <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">Cash</span>
                                 @endif
                             </div>
-                            <span class="text-emerald-700">฿{{ number_format($order->total_amount, 2) }}</span>
+                            <span class="{{ $order->status === 'voided' ? 'line-through text-red-600' : 'text-emerald-700' }}">฿{{ number_format($order->total_amount, 2) }}</span>
                         </div>
-                        <p class="text-slate-500 mt-1">
-                            {{ $order->items->map(fn($i) => ($i->product->name ?? 'Item') . ' x' . $i->quantity)->join(', ') }}
-                        </p>
+                        <div class="flex items-center justify-between mt-1 gap-2">
+                            <p class="text-slate-500">
+                                {{ $order->items->map(fn($i) => ($i->product->name ?? 'Item') . ' x' . $i->quantity)->join(', ') }}
+                            </p>
+                            @can('void', $order)
+                                <form method="POST" action="{{ route('pos.orders.void', $order) }}"
+                                      onsubmit="return confirm('Void Order #{{ $order->id }} and restore stock quantities?');">
+                                    @csrf
+                                    <button type="submit"
+                                            class="px-2 py-0.5 rounded bg-red-100 hover:bg-red-200 text-red-800 font-bold text-[10px] whitespace-nowrap transition">
+                                        Void Order
+                                    </button>
+                                </form>
+                            @endcan
+                        </div>
                     </div>
                 @empty
                     <p class="text-xs text-slate-400">No orders recorded yet.</p>
@@ -249,6 +295,52 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 
 <script>
+    const TODAY_CASH_SALES = {{ (float) ($todayStats['cash_total'] ?? 0) }};
+
+    function updateZReport() {
+        const openingInput = document.getElementById('opening-drawer-input');
+        const countedInput = document.getElementById('counted-drawer-input');
+        const expectedEl = document.getElementById('expected-drawer-display');
+        const varianceEl = document.getElementById('drawer-variance-display');
+        if (!openingInput || !expectedEl || !varianceEl) return;
+
+        if (openingInput.value !== '') {
+            localStorage.setItem('pos_opening_drawer', openingInput.value);
+        }
+
+        const opening = parseFloat(openingInput.value) || 0;
+        const expected = opening + TODAY_CASH_SALES;
+        expectedEl.textContent = `฿${expected.toFixed(2)}`;
+
+        if (!countedInput || countedInput.value === '') {
+            varianceEl.textContent = 'Enter actual count';
+            varianceEl.className = 'font-bold text-slate-500';
+            return;
+        }
+
+        const counted = parseFloat(countedInput.value) || 0;
+        const diff = counted - expected;
+        if (Math.abs(diff) < 0.005) {
+            varianceEl.textContent = 'Balanced (฿0.00)';
+            varianceEl.className = 'font-bold text-emerald-700';
+        } else if (diff > 0) {
+            varianceEl.textContent = `Over +฿${diff.toFixed(2)}`;
+            varianceEl.className = 'font-bold text-blue-700';
+        } else {
+            varianceEl.textContent = `Short -฿${Math.abs(diff).toFixed(2)}`;
+            varianceEl.className = 'font-bold text-red-600';
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const savedOpening = localStorage.getItem('pos_opening_drawer');
+        const openingInput = document.getElementById('opening-drawer-input');
+        if (savedOpening && openingInput) {
+            openingInput.value = savedOpening;
+        }
+        updateZReport();
+    });
+
     let cart = [];
     let selectedPaymentMethod = 'cash';
     let promptPayConfirmed = false;

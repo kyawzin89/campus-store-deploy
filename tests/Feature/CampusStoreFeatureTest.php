@@ -154,4 +154,43 @@ class CampusStoreFeatureTest extends TestCase
             ->assertJsonPath('total_orders', 1)
             ->assertJsonPath('low_stock_count', 1);
     }
+
+    public function test_staff_can_register_and_query_nested_and_filtered_endpoints(): void
+    {
+        $reg = $this->postJson('/api/register', [
+            'name' => 'New Cashier',
+            'email' => 'newcashier@campusstore.local',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ])->assertCreated();
+
+        $token = $reg->json('token');
+        $this->withToken($token)->getJson('/api/me')->assertOk()->assertJsonPath('user.email', 'newcashier@campusstore.local');
+
+        $cat = \App\Models\Category::create(['name' => 'Electronics']);
+        $p1 = \App\Models\Product::create(['category_id' => $cat->id, 'name' => 'USB-C Cable', 'price' => 300, 'stock_quantity' => 10]);
+        $supplier = \App\Models\Supplier::create(['name' => 'Bangkok Tech Supply']);
+        $p1->suppliers()->attach($supplier->id, ['cost_price' => 180.00, 'lead_time_days' => 2]);
+
+        $this->assertEquals(180.00, (float) $p1->suppliers()->first()->pivot->cost_price);
+
+        $this->withToken($token)
+            ->getJson("/api/categories/{$cat->id}/products?search=USB&sort=price&dir=asc&per_page=5")
+            ->assertOk()
+            ->assertJsonCount(1, 'products')
+            ->assertJsonPath('meta.per_page', 5);
+
+        // Test Business Rule 2: 5% bulk discount on >= 500 THB (2 x 300 = 600 -> 570.00)
+        $orderRes = $this->withToken($token)->postJson('/api/orders', [
+            'items' => [['product_id' => $p1->id, 'quantity' => 2]],
+        ])->assertCreated();
+
+        $this->assertEquals('570.00', $orderRes->json('order.total_amount'));
+
+        $this->withToken($token)
+            ->getJson('/api/orders?status=completed&sort=total_amount&dir=desc&per_page=5')
+            ->assertOk()
+            ->assertJsonCount(1, 'orders');
+    }
+
 }

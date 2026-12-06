@@ -125,3 +125,9 @@
 * **AI Output:** Complete README.md with setup instructions, demo accounts, and test command.
 * **Hand Changes:** Committed and pushed README.md to main.
 * **Commit:** f057247
+
+## Week 3 Final Refactoring Prompts
+1. Added Supplier model with M:N product_supplier pivot (cost_price, lead_time_days) and Model::preventLazyLoading().
+2. Refactored routes/api.php to Route::apiResource for categories, products, orders, nested categories.products, Sanctum /api/register, FormRequests + ValidCatalogName, Policies, API Resources, and CheckoutService.
+3. Built React SPA at /spa consuming Sanctum API and compiled production bundle with npm run build.
+4. Generated docs/erd.png and completed README.md, PRD.md (with Changelog), DEPLOYMENT.md (with benchmarks), and PROMPTS.md.

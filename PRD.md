@@ -133,3 +133,13 @@ erDiagram
         timestamp created_at
         timestamp updated_at
     }
+
+## Acceptance Criteria
+- Staff authenticate via Sanctum (/api/register, /api/login, /api/me, /api/logout) and Policies enforce admin-only inventory writes.
+- Checkout runs inside DB::transaction with lockForUpdate() and applies a 5% bulk discount on orders >= 500 THB.
+- Catalog and orders support combinable search, filter, sort, and pagination without N+1 queries.
+
+## Changelog
+- v1.0 (Week 1): Initial problem definition, roles, business rules, API outline, and React wireframe plan.
+- v1.1 (Week 2): Core models, Sanctum login, Blade POS terminal, PromptPay QR generator, and Railway deployment.
+- v1.2 (Week 3 Final): Added Supplier M:N pivot with extras, apiResource CRUD + nested categories.products, FormRequests + ValidCatalogName rule, Policies, API Resources, CheckoutService, Cache::remember + rate limiting, React SPA (/spa) Vite production build, docs/erd.png, and expanded PHPUnit feature tests.

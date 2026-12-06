@@ -76,7 +76,25 @@ class WebStoreController extends Controller
         $promptPayId = config('services.promptpay.id', '0812345678');
         $merchantName = config('services.promptpay.merchant_name', 'CAMPUS STORE POS');
 
-        return view('pos.index', compact('products', 'categories', 'recentOrders', 'promptPayId', 'merchantName'));
+        $todayOrders = Order::whereDate('created_at', today())->get();
+        $topItemRow = OrderItem::selectRaw('product_id, SUM(quantity) as total_qty')
+            ->whereHas('order', fn ($q) => $q->whereDate('created_at', today()))
+            ->groupBy('product_id')
+            ->orderByDesc('total_qty')
+            ->with(['product' => fn ($q) => $q->withTrashed()])
+            ->first();
+
+        $todayStats = [
+            'revenue' => (float) $todayOrders->sum('total_amount'),
+            'orders_count' => $todayOrders->count(),
+            'cash_total' => (float) $todayOrders->where('payment_method', 'cash')->sum('total_amount'),
+            'promptpay_total' => (float) $todayOrders->where('payment_method', 'promptpay')->sum('total_amount'),
+            'top_item' => $topItemRow && $topItemRow->product
+                ? $topItemRow->product->name . " ({$topItemRow->total_qty} sold)"
+                : 'No sales yet today',
+        ];
+
+        return view('pos.index', compact('products', 'categories', 'recentOrders', 'promptPayId', 'merchantName', 'todayStats'));
     }
 
     public function generatePromptPayQr(Request $request, PromptPayService $promptPay): JsonResponse
@@ -100,6 +118,7 @@ class WebStoreController extends Controller
         $validated = $request->validate([
             'cart_json' => ['required', 'string'],
             'payment_method' => ['nullable', 'in:cash,promptpay'],
+            'cash_received' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $paymentMethod = $validated['payment_method'] ?? 'cash';
@@ -146,9 +165,18 @@ class WebStoreController extends Controller
                     throw new \RuntimeException('No valid items in cart.');
                 }
 
+                $finalTotal = round($totalAmount, 2);
+
+                if ($paymentMethod === 'cash' && isset($validated['cash_received']) && $validated['cash_received'] !== null) {
+                    $cashPaid = round((float) $validated['cash_received'], 2);
+                    if ($cashPaid < $finalTotal) {
+                        throw new \RuntimeException("Insufficient cash received (฿" . number_format($cashPaid, 2) . " paid for ฿" . number_format($finalTotal, 2) . " total).");
+                    }
+                }
+
                 $order = Order::create([
                     'user_id' => $request->user()->id,
-                    'total_amount' => round($totalAmount, 2),
+                    'total_amount' => $finalTotal,
                     'payment_method' => $paymentMethod,
                     'status' => 'completed',
                 ]);
@@ -161,10 +189,16 @@ class WebStoreController extends Controller
             });
 
             $methodLabel = $order->payment_method === 'promptpay' ? 'Thai PromptPay QR' : 'Cash';
+            $changeSummary = '';
+            if ($order->payment_method === 'cash' && isset($validated['cash_received']) && $validated['cash_received'] !== null) {
+                $cashPaid = round((float) $validated['cash_received'], 2);
+                $changeDue = max(0, round($cashPaid - (float) $order->total_amount, 2));
+                $changeSummary = " | Paid: ฿" . number_format($cashPaid, 2) . " | Change: ฿" . number_format($changeDue, 2);
+            }
 
             return redirect()
                 ->route('pos.index')
-                ->with('success', "Order #{$order->id} paid via {$methodLabel}! Total: ฿" . number_format($order->total_amount, 2));
+                ->with('success', "Order #{$order->id} paid via {$methodLabel}! Total: ฿" . number_format($order->total_amount, 2) . $changeSummary);
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }

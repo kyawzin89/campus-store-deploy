@@ -114,15 +114,65 @@
                     </div>
                 </div>
 
+                <!-- Cash Change Calculator -->
+                <div id="cash-change-box" class="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label for="cash-received-input" class="text-xs font-semibold text-slate-700">Cash Received (฿)</label>
+                        <div class="flex gap-1">
+                            <button type="button" onclick="setExactCash()" class="px-2 py-0.5 text-[11px] font-semibold rounded bg-slate-200 hover:bg-slate-300 text-slate-700">Exact</button>
+                            <button type="button" onclick="setCashAmount(100)" class="px-2 py-0.5 text-[11px] font-semibold rounded bg-slate-200 hover:bg-slate-300 text-slate-700">฿100</button>
+                            <button type="button" onclick="setCashAmount(500)" class="px-2 py-0.5 text-[11px] font-semibold rounded bg-slate-200 hover:bg-slate-300 text-slate-700">฿500</button>
+                            <button type="button" onclick="setCashAmount(1000)" class="px-2 py-0.5 text-[11px] font-semibold rounded bg-slate-200 hover:bg-slate-300 text-slate-700">฿1000</button>
+                        </div>
+                    </div>
+                    <input type="number" step="0.01" min="0" id="cash-received-input" oninput="updateChangeDisplay()"
+                           placeholder="Enter cash paid (e.g. 500)"
+                           class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none">
+                    <div class="flex items-center justify-between pt-1 border-t border-slate-200">
+                        <span class="text-xs font-semibold text-slate-600">Change Due:</span>
+                        <span id="change-due-display" class="text-base font-bold text-emerald-700">฿0.00</span>
+                    </div>
+                </div>
+
                 <form method="POST" action="{{ route('pos.checkout') }}" id="checkout-form" onsubmit="return handleCheckoutSubmit(event)">
                     @csrf
                     <input type="hidden" name="cart_json" id="cart-json">
                     <input type="hidden" name="payment_method" id="payment-method-input" value="cash">
+                    <input type="hidden" name="cash_received" id="cash-received-hidden">
                     <button type="submit" id="checkout-btn" disabled
                             class="w-full py-2.5 px-4 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white transition">
                         Complete Cash Checkout
                     </button>
                 </form>
+            </div>
+        </div>
+
+                <!-- Today's Sales Report -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 mb-4">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="font-bold text-slate-900 text-sm">📊 Today's Sales Report</h3>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">{{ now()->format('d M Y') }}</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 text-xs mb-3">
+                <div class="bg-slate-50 border border-slate-100 rounded-lg p-2.5">
+                    <p class="text-slate-500">Total Revenue</p>
+                    <p class="text-base font-bold text-emerald-700 mt-0.5">฿{{ number_format($todayStats['revenue'] ?? 0, 2) }}</p>
+                </div>
+                <div class="bg-slate-50 border border-slate-100 rounded-lg p-2.5">
+                    <p class="text-slate-500">Orders Today</p>
+                    <p class="text-base font-bold text-slate-900 mt-0.5">{{ $todayStats['orders_count'] ?? 0 }}</p>
+                </div>
+                <div class="bg-slate-50 border border-slate-100 rounded-lg p-2.5">
+                    <p class="text-slate-500">Cash Sales</p>
+                    <p class="font-bold text-slate-800 mt-0.5">฿{{ number_format($todayStats['cash_total'] ?? 0, 2) }}</p>
+                </div>
+                <div class="bg-slate-50 border border-slate-100 rounded-lg p-2.5">
+                    <p class="text-slate-500">Thai QR Sales</p>
+                    <p class="font-bold text-blue-700 mt-0.5">฿{{ number_format($todayStats['promptpay_total'] ?? 0, 2) }}</p>
+                </div>
+            </div>
+            <div class="text-xs bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 text-amber-900">
+                <span class="font-semibold">Top Item Today:</span> {{ $todayStats['top_item'] ?? 'No sales yet today' }}
             </div>
         </div>
 
@@ -211,17 +261,21 @@
         const qrBtn = document.getElementById('method-promptpay-btn');
         const checkoutBtn = document.getElementById('checkout-btn');
 
+        const cashBox = document.getElementById('cash-change-box');
         if (method === 'promptpay') {
+            if (cashBox) cashBox.classList.add('hidden');
             qrBtn.className = 'py-2 px-3 rounded-lg border-2 border-blue-600 bg-blue-50 text-blue-800 text-xs font-bold flex items-center justify-center gap-1.5 transition';
             cashBtn.className = 'py-2 px-3 rounded-lg border-2 border-slate-200 bg-white text-slate-600 hover:border-emerald-400 text-xs font-bold flex items-center justify-center gap-1.5 transition';
             checkoutBtn.className = 'w-full py-2.5 px-4 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white transition';
             checkoutBtn.textContent = 'Generate Thai PromptPay QR';
         } else {
+            if (cashBox) cashBox.classList.remove('hidden');
             cashBtn.className = 'py-2 px-3 rounded-lg border-2 border-emerald-600 bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5 transition';
             qrBtn.className = 'py-2 px-3 rounded-lg border-2 border-slate-200 bg-white text-slate-600 hover:border-blue-400 text-xs font-bold flex items-center justify-center gap-1.5 transition';
             checkoutBtn.className = 'w-full py-2.5 px-4 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white transition';
             checkoutBtn.textContent = 'Complete Cash Checkout';
         }
+        updateChangeDisplay();
     }
 
     function addToCart(productId, name, price, maxStock) {
@@ -295,8 +349,43 @@
             `;
         }).join('');
 
-        totalEl.textContent = `฿${total.toFixed(2)}`;
+        totalEl.textContent = `฿${total.toFixed(2)}`; updateChangeDisplay();
         btn.disabled = false;
+    }
+
+    function setCashAmount(amount) {
+        const input = document.getElementById('cash-received-input');
+        if (input) {
+            input.value = amount.toFixed(2);
+            updateChangeDisplay();
+        }
+    }
+
+    function setExactCash() {
+        setCashAmount(getCartTotal());
+    }
+
+    function updateChangeDisplay() {
+        const total = getCartTotal();
+        const input = document.getElementById('cash-received-input');
+        const display = document.getElementById('change-due-display');
+        if (!input || !display) return;
+
+        const paid = parseFloat(input.value);
+        if (isNaN(paid) || input.value === '') {
+            display.textContent = '฿0.00';
+            display.className = 'text-base font-bold text-slate-500';
+            return;
+        }
+
+        const diff = paid - total;
+        if (diff >= 0) {
+            display.textContent = `฿${diff.toFixed(2)}`;
+            display.className = 'text-base font-bold text-emerald-700';
+        } else {
+            display.textContent = `Short ฿${Math.abs(diff).toFixed(2)}`;
+            display.className = 'text-base font-bold text-red-600';
+        }
     }
 
     async function handleCheckoutSubmit(event) {
@@ -308,6 +397,18 @@
         document.getElementById('cart-json').value = JSON.stringify(
             cart.map(({ product_id, quantity }) => ({ product_id, quantity }))
         );
+
+        if (selectedPaymentMethod === 'cash') {
+            const total = getCartTotal();
+            const rawVal = document.getElementById('cash-received-input')?.value ?? '';
+            const paid = rawVal === '' ? total : parseFloat(rawVal);
+            if (isNaN(paid) || paid < total) {
+                event.preventDefault();
+                alert(`Insufficient cash! Total is ฿${total.toFixed(2)}, but customer paid ฿${(isNaN(paid) ? 0 : paid).toFixed(2)}.`);
+                return false;
+            }
+            document.getElementById('cash-received-hidden').value = paid.toFixed(2);
+        }
 
         if (selectedPaymentMethod === 'promptpay' && !promptPayConfirmed) {
             event.preventDefault();

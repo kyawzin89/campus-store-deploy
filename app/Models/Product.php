@@ -63,4 +63,11 @@ class Product extends Model
             ->withPivot(['quantity', 'unit_price'])
             ->withTimestamps();
     }
+
+    public function suppliers()
+    {
+        return $this->belongsToMany(Supplier::class)
+            ->withPivot(['cost_price', 'lead_time_days'])
+            ->withTimestamps();
+    }
 }

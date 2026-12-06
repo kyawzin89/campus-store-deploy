@@ -279,9 +279,19 @@ class WebStoreController extends Controller
             'stock_quantity' => ['required', 'integer', 'min:0'],
         ]);
 
+        $cleanName = trim($validated['name']);
+        $existing = Product::whereRaw('LOWER(name) = ?', [mb_strtolower($cleanName)])->first();
+
+        if ($existing) {
+            return back()
+                ->withInput()
+                ->with('error', "Product '{$existing->name}' already exists (฿" . number_format((float) $existing->price, 2) . "). Update its price or stock in the inventory list below instead of adding a duplicate.");
+        }
+
+        $validated['name'] = $cleanName;
         Product::create($validated);
 
-        return back()->with('success', 'Product added to inventory.');
+        return back()->with('success', "Added '{$cleanName}' to inventory.");
     }
 
     public function updateProduct(Request $request, Product $product): RedirectResponse

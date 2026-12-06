@@ -24,3 +24,5 @@ Route::middleware('auth')->group(function () {
         Route::delete('/inventory/products/{product}', [WebStoreController::class, 'destroyProduct'])->name('admin.products.destroy');
     });
 });
+
+Route::view('/spa', 'spa')->name('spa.index');
